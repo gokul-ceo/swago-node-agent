@@ -97,12 +97,21 @@ jobs:
           fi
           echo "version=${ver}" >> "$GITHUB_OUTPUT"
 
-      - name: Build standalone CLI package
-        shell: ${{ matrix.shell }}
+      - name: Build standalone CLI package (Windows)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
         env:
-          SWAGO_VERSION: ${{ steps.meta.outputs.version || steps.meta_unix.outputs.version }}
+          SWAGO_VERSION: ${{ steps.meta.outputs.version }}
           SWAGO_COORDINATOR_URL: ${{ github.event.inputs.coordinator_url || 'https://bend.theswagostack.in' }}
-        run: ${{ matrix.script }}
+        run: ./build-cli.ps1
+
+      - name: Build standalone CLI package (Unix)
+        if: matrix.shell != 'pwsh'
+        shell: bash
+        env:
+          SWAGO_VERSION: ${{ steps.meta_unix.outputs.version }}
+          SWAGO_COORDINATOR_URL: ${{ github.event.inputs.coordinator_url || 'https://bend.theswagostack.in' }}
+        run: ./build-cli.sh
 
       - name: Upload release archive
         uses: actions/upload-artifact@v4
