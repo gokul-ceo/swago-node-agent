@@ -10,6 +10,10 @@ on:
         description: "Release version (e.g. 0.1.0)"
         required: false
         default: "0.1.0"
+      coordinator_url:
+        description: "Default coordinator URL baked into the binary"
+        required: false
+        default: "https://bend.theswagostack.in"
 
 permissions:
   contents: read
@@ -97,6 +101,7 @@ jobs:
         shell: ${{ matrix.shell }}
         env:
           SWAGO_VERSION: ${{ steps.meta.outputs.version || steps.meta_unix.outputs.version }}
+          SWAGO_COORDINATOR_URL: ${{ github.event.inputs.coordinator_url || 'https://bend.theswagostack.in' }}
         run: ${{ matrix.script }}
 
       - name: Upload release archive

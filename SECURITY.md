@@ -17,5 +17,5 @@ We will acknowledge receipt promptly and coordinate a fix before public disclosu
 - **TLS enforced in production**: The default coordinator endpoint is `wss://bend.theswagostack.in/ws`, and the agent rejects unencrypted `ws://` connections to non-loopback hosts so API keys and inference traffic remain encrypted in transit.
 - **Protect API keys**: Avoid passing tokens on the command line (`--token` is disabled by design). Use `swago-gpu-agent config add-authtoken <token>` (stored with `0600` owner-only permissions on Unix), `GPUPOOL_TOKEN`, or `--token-file` with `chmod 600`.
 - **Never commit local config files**: Keep `config.yaml`, `.env`, and token files out of version control.
-- **Verify release downloads & checksums**: `install.ps1` and `install.sh` download over HTTPS (TLS 1.2+) from `https://bend.theswagostack.in/downloads` by default and verify SHA-256 checksums before extracting archives.
+- **Verify release downloads & checksums**: `install.ps1` and `install.sh` download over HTTPS (TLS 1.2+) from `https://github.com/gokul-ceo/swago-node-agent/releases/latest/download` by default and verify SHA-256 checksums before extracting archives.
 - **Keep runtimes loopback-bound**: Bind local Ollama or OpenAI-compatible servers to `127.0.0.1` rather than `0.0.0.0` unless explicitly firewalled.

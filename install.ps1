@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $InstallDir = if ($env:SWAGO_INSTALL_DIR) { $env:SWAGO_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "swago-gpu-agent" }
-$DefaultDownloadBaseUrl = "https://bend.theswagostack.in/downloads"
+$DefaultDownloadBaseUrl = "https://github.com/gokul-ceo/swago-node-agent/releases/latest/download"
 $DownloadBaseUrl = $env:SWAGO_DOWNLOAD_BASE_URL
 $GithubRepo = $env:SWAGO_GITHUB_REPO
 $Version = $env:SWAGO_VERSION

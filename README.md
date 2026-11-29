@@ -111,7 +111,7 @@ CLI flags  >  environment variables  >  ~/.swago-gpu-agent/config.yaml  >  built
 
 - Credentials saved with `config add-authtoken` are written to `~/.swago-gpu-agent/config.yaml` with owner-only permissions (`0700` directory / `0600` file on Unix) and are redacted in logs and `toString()` output.
 - The `--token` CLI flag is intentionally disabled so secrets do not leak into shell history or process lists.
-- Install scripts (`install.ps1` and `install.sh`) default to `https://bend.theswagostack.in/downloads`, enforce HTTPS (TLS 1.2+), and verify SHA-256 checksums before installation.
+- Install scripts (`install.ps1` and `install.sh`) default to `https://github.com/gokul-ceo/swago-node-agent/releases/latest/download`, enforce HTTPS (TLS 1.2+), and verify SHA-256 checksums before installation.
 - The agent defaults to `wss://bend.theswagostack.in/ws` and rejects unencrypted `ws://` URLs on non-loopback hosts. See [SECURITY.md](SECURITY.md) for responsible disclosure and hardening details.
 
 ## License

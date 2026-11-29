@@ -6,6 +6,7 @@ cd "$ROOT"
 
 APP_VERSION="${SWAGO_VERSION:-0.1.0}"
 APP_VERSION="${APP_VERSION#v}"
+COORDINATOR_URL="${1:-${SWAGO_COORDINATOR_URL:-https://bend.theswagostack.in}}"
 
 OS_RAW="$(uname -s)"
 case "$OS_RAW" in
@@ -27,8 +28,8 @@ case "$ARCH_RAW" in
     ;;
 esac
 
-echo "[1/4] Building shaded JAR and running tests..."
-mvn clean package -Dshaded.name=swago-gpu-agent
+echo "[1/4] Building shaded JAR and running tests (default coordinator: $COORDINATOR_URL)..."
+mvn clean package -Dshaded.name=swago-gpu-agent "-Dcoordinator.url=$COORDINATOR_URL"
 
 STAGE_DIR="$ROOT/target/cli-input"
 RUNTIME_DIR="$ROOT/target/cli-runtime"

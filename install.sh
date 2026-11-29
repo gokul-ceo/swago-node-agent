@@ -3,7 +3,7 @@ set -eu
 
 INSTALL_LIB="${SWAGO_INSTALL_DIR:-$HOME/.local/lib/swago-gpu-agent}"
 INSTALL_BIN="${SWAGO_BIN_DIR:-$HOME/.local/bin}"
-DEFAULT_DOWNLOAD_BASE_URL="https://bend.theswagostack.in/downloads"
+DEFAULT_DOWNLOAD_BASE_URL="https://github.com/gokul-ceo/swago-node-agent/releases/latest/download"
 DOWNLOAD_BASE_URL="${SWAGO_DOWNLOAD_BASE_URL:-}"
 GITHUB_REPO="${SWAGO_GITHUB_REPO:-}"
 VERSION="${SWAGO_VERSION:-}"

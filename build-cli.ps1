@@ -1,3 +1,7 @@
+param(
+    [string]$CoordinatorUrl = $(if ($env:SWAGO_COORDINATOR_URL) { $env:SWAGO_COORDINATOR_URL } else { "https://bend.theswagostack.in" })
+)
+
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -25,8 +29,8 @@ try {
         default { "x64" }
     }
 
-    Write-Host "[1/4] Building shaded JAR and running tests..."
-    mvn clean package "-Dshaded.name=swago-gpu-agent"
+    Write-Host "[1/4] Building shaded JAR and running tests (default coordinator: $CoordinatorUrl)..."
+    mvn clean package "-Dshaded.name=swago-gpu-agent" "-Dcoordinator.url=$CoordinatorUrl"
     if ($LASTEXITCODE -ne 0) { throw "Maven build failed" }
 
     $StageDir = Join-Path $Root "target\cli-input"

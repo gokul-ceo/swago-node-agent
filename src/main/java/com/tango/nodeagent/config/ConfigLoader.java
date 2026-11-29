@@ -6,7 +6,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,10 +17,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 
 public final class ConfigLoader {
     public static final int DEFAULT_MAX_CONCURRENCY = 1;
-    public static final String DEFAULT_COORDINATOR_URL = "wss://bend.theswagostack.in/ws";
+    public static final String FALLBACK_COORDINATOR_URL = "https://bend.theswagostack.in";
+    public static final String DEFAULT_COORDINATOR_URL = loadBuildDefaultCoordinatorUrl();
     public static final String DEFAULT_RUNTIME_TYPE = "auto";
     public static final String DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
     public static final String DEFAULT_OPENAI_URL = "http://127.0.0.1:8000";
@@ -68,11 +73,11 @@ public final class ConfigLoader {
                 DEFAULT_MAX_CONCURRENCY
         );
 
-        String coordinatorUrl = firstNonBlank(
+        String coordinatorUrl = normalizeCoordinatorUrl(firstNonBlank(
                 env.get("GPUPOOL_COORDINATOR_URL"),
                 yaml.coordinator != null ? yaml.coordinator.url : null,
                 DEFAULT_COORDINATOR_URL
-        );
+        ));
 
         ResolvedToken resolvedToken = resolveToken(cli, env, yaml);
 
@@ -272,6 +277,61 @@ public final class ConfigLoader {
             return Long.parseLong(raw.trim());
         } catch (NumberFormatException e) {
             throw new ConfigException("invalid integer for " + name + ": '" + raw + "'");
+        }
+    }
+
+    private static String loadBuildDefaultCoordinatorUrl() {
+        String raw = FALLBACK_COORDINATOR_URL;
+        try (InputStream in = ConfigLoader.class.getResourceAsStream("/agent-build.properties")) {
+            if (in != null) {
+                Properties props = new Properties();
+                props.load(in);
+                String configured = props.getProperty("coordinator.default.url");
+                if (notBlank(configured) && !configured.trim().startsWith("${")) {
+                    raw = configured.trim();
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return normalizeCoordinatorUrl(raw);
+    }
+
+    public static String normalizeCoordinatorUrl(String raw) {
+        if (!notBlank(raw)) {
+            return raw;
+        }
+        String trimmed = raw.trim();
+        try {
+            URI uri = new URI(trimmed);
+            String scheme = uri.getScheme();
+            if (scheme == null || uri.getHost() == null || uri.getHost().isBlank()) {
+                return trimmed;
+            }
+            String normalizedScheme;
+            if ("https".equalsIgnoreCase(scheme)) {
+                normalizedScheme = "wss";
+            } else if ("http".equalsIgnoreCase(scheme)) {
+                normalizedScheme = "ws";
+            } else if ("wss".equalsIgnoreCase(scheme) || "ws".equalsIgnoreCase(scheme)) {
+                normalizedScheme = scheme.toLowerCase(Locale.ROOT);
+            } else {
+                return trimmed;
+            }
+            String path = uri.getRawPath();
+            if (path == null || path.isEmpty() || "/".equals(path)) {
+                path = "/ws";
+            }
+            return new URI(
+                    normalizedScheme,
+                    uri.getRawUserInfo(),
+                    uri.getHost(),
+                    uri.getPort(),
+                    path,
+                    uri.getRawQuery(),
+                    uri.getRawFragment()
+            ).toString();
+        } catch (URISyntaxException e) {
+            return trimmed;
         }
     }
 

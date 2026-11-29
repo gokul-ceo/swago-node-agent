@@ -212,4 +212,21 @@ class ConfigLoaderAndValidatorTest {
         ));
         assertDoesNotThrow(() -> StartupValidator.validateStaticConfig(localDev));
     }
+
+    @Test
+    void normalizesHttpAndHttpsCoordinatorUrlsToWebSocket() {
+        assertEquals("wss://bend.theswagostack.in/ws", ConfigLoader.normalizeCoordinatorUrl("https://bend.theswagostack.in"));
+        assertEquals("wss://bend.theswagostack.in/ws", ConfigLoader.normalizeCoordinatorUrl("https://bend.theswagostack.in/"));
+        assertEquals("wss://bend.theswagostack.in/custom", ConfigLoader.normalizeCoordinatorUrl("https://bend.theswagostack.in/custom"));
+        assertEquals("ws://localhost:8080/ws", ConfigLoader.normalizeCoordinatorUrl("http://localhost:8080"));
+        assertEquals("wss://bend.theswagostack.in/ws", ConfigLoader.normalizeCoordinatorUrl("wss://bend.theswagostack.in"));
+
+        CliArgs cli = CliArgs.parse(new String[]{"start"});
+        AgentConfig httpsCfg = ConfigLoader.load(cli, Map.of(
+                "GPUPOOL_TOKEN", "tok",
+                "GPUPOOL_COORDINATOR_URL", "https://bend.theswagostack.in"
+        ));
+        assertEquals("wss://bend.theswagostack.in/ws", httpsCfg.coordinator().url());
+        assertDoesNotThrow(() -> StartupValidator.validateStaticConfig(httpsCfg));
+    }
 }
