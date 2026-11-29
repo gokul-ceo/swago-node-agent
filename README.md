@@ -58,7 +58,29 @@ docker run --rm --network host \
 | `swago-gpu-agent config check` | Validate saved config |
 | `swago-gpu-agent start [options]` | Connect node and serve models (quiet by default) |
 | `swago-gpu-agent start -D` / `swago-gpu-agent debug` | Start with debug logs enabled |
+| `swago-gpu-agent service install [--system]` | Register and start as a background service (systemd / launchd / Task Scheduler) |
+| `swago-gpu-agent service status\|start\|stop\|restart\|uninstall [--system]` | Manage the registered background service |
 | `swago-gpu-agent version` | Print CLI version |
+
+## Run as a System Service
+
+After saving your API key with `swago-gpu-agent config add-authtoken <YOUR_API_KEY>`, register the agent to run automatically in the background on any OS:
+
+```bash
+# Register and start for the current user (no sudo/Admin required)
+swago-gpu-agent service install
+
+# Check status, restart, stop, or remove
+swago-gpu-agent service status
+swago-gpu-agent service restart
+swago-gpu-agent service stop
+swago-gpu-agent service uninstall
+```
+
+Pass `--system` (with `sudo` on Linux/macOS or an Administrator terminal on Windows) to install a machine-wide boot service:
+- **Linux**: `systemd` user unit (`~/.config/systemd/user/swago-gpu-agent.service`) or system unit (`/etc/systemd/system/swago-gpu-agent.service`)
+- **macOS**: `launchd` LaunchAgent (`~/Library/LaunchAgents/com.swago.gpu-agent.plist`) or LaunchDaemon (`/Library/LaunchDaemons/com.swago.gpu-agent.plist`)
+- **Windows**: Task Scheduler background task (`SwagoGpuAgent`) with auto-restart on failure (logon trigger by default, or boot trigger with `--system`)
 
 ## Building Distributable Packages
 

@@ -7,6 +7,7 @@ public record CliArgs(
         boolean help,
         boolean version,
         boolean debug,
+        boolean systemScope,
         String configPath,
         String nodeName,
         Integer maxConcurrency,
@@ -24,6 +25,7 @@ public record CliArgs(
         boolean help = false;
         boolean version = false;
         boolean debug = false;
+        boolean systemScope = false;
         String configPath = null;
         String nodeName = null;
         Integer maxConcurrency = null;
@@ -61,6 +63,13 @@ public record CliArgs(
                         }
                     }
                 }
+                case "service" -> {
+                    command = "service";
+                    i = 1;
+                    if (i < args.length && !args[i].startsWith("-")) {
+                        subcommand = args[i++].trim().toLowerCase();
+                    }
+                }
                 case "version" -> {
                     command = "version";
                     version = true;
@@ -87,6 +96,10 @@ public record CliArgs(
             }
             if (raw.equals("-D") || raw.equals("--debug")) {
                 debug = true;
+                continue;
+            }
+            if (raw.equals("--system")) {
+                systemScope = true;
                 continue;
             }
             if ("debug".equalsIgnoreCase(raw.trim())) {
@@ -134,6 +147,7 @@ public record CliArgs(
                 help,
                 version,
                 debug,
+                systemScope,
                 configPath,
                 nodeName,
                 maxConcurrency,
@@ -162,6 +176,7 @@ public record CliArgs(
                   swago-gpu-agent debug [options]
                   swago-gpu-agent config add-authtoken <token> [--node-name <name>]
                   swago-gpu-agent config check
+                  swago-gpu-agent service <install|uninstall|start|stop|restart|status> [--system]
                   swago-gpu-agent version
 
                 Commands:
@@ -169,10 +184,15 @@ public record CliArgs(
                   debug                          Start in debug mode with verbose logs
                   config add-authtoken <token>   Save API key to ~/.swago-gpu-agent/config.yaml
                   config check                   Validate saved configuration file
+                  service install                Register and start as a background service (systemd / launchd / Task Scheduler)
+                  service uninstall              Stop and remove the registered background service
+                  service start|stop|restart     Control the registered background service
+                  service status                 Show status of the registered background service
                   version                        Print CLI version
 
                 Options:
                   -D, --debug                    Enable debug logs (logs are hidden by default)
+                      --system                   Install/manage machine-wide boot service (requires sudo/Admin)
                   -c, --config <path>            Path to YAML config file (default: ~/.swago-gpu-agent/config.yaml)
                       --node-name <name>         Node name advertised to coordinator (env: GPUPOOL_NODE_NAME)
                       --max-concurrency <n>      Max concurrent inference requests (env: GPUPOOL_MAX_CONCURRENCY)

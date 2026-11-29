@@ -20,9 +20,11 @@ import com.tango.nodeagent.hardware.CpuOnlyProbe;
 import com.tango.nodeagent.hardware.NvidiaProbe;
 import com.tango.nodeagent.ports.HardwareProbe;
 import com.tango.nodeagent.ports.RuntimeAdapter;
+import com.tango.nodeagent.service.ServiceManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -65,6 +67,9 @@ public final class Main {
         }
         if ("config".equals(cli.command())) {
             return runConfigCommand(cli);
+        }
+        if ("service".equals(cli.command())) {
+            return runServiceCommand(cli);
         }
 
         AgentConfig config = ConfigLoader.load(cli);
@@ -190,6 +195,35 @@ public final class Main {
             }
             default -> throw new ConfigException("unknown config subcommand: " + cli.subcommand() + " (expected: add-authtoken, check)");
         };
+    }
+
+    private static int runServiceCommand(CliArgs cli) {
+        if (cli.subcommand() == null) {
+            System.out.print(CliArgs.usage());
+            return 1;
+        }
+        ServiceManager serviceManager = new ServiceManager();
+        String output = switch (cli.subcommand()) {
+            case "install" -> {
+                Path configPath = cli.configPath() != null ? Path.of(cli.configPath()) : ConfigStore.defaultConfigPath();
+                AgentConfig cfg = ConfigLoader.load(cli, System.getenv(), Files.isRegularFile(configPath) ? configPath : null);
+                StartupValidator.validateStaticConfig(cfg);
+                List<String> invocation = ServiceManager.resolveAgentInvocation(
+                        Files.isRegularFile(configPath) ? configPath : null,
+                        cli.debug()
+                );
+                yield serviceManager.install(invocation, cli.systemScope());
+            }
+            case "uninstall" -> serviceManager.uninstall(cli.systemScope());
+            case "start" -> serviceManager.start(cli.systemScope());
+            case "stop" -> serviceManager.stop(cli.systemScope());
+            case "restart" -> serviceManager.restart(cli.systemScope());
+            case "status" -> serviceManager.status(cli.systemScope());
+            default -> throw new ConfigException(
+                    "unknown service subcommand: " + cli.subcommand() + " (expected: install, uninstall, start, stop, restart, status)");
+        };
+        System.out.println(output);
+        return 0;
     }
 
     public static void handleMessage(
