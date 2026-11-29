@@ -85,7 +85,13 @@ if ($UseLocal) {
 
             $ChecksumVerified = $false
             try {
-                $ExpectedLine = (Invoke-WebRequest -Uri $ChecksumUrl -UseBasicParsing).Content.Trim()
+                $ChecksumResp = Invoke-WebRequest -Uri $ChecksumUrl -UseBasicParsing
+                $RawChecksum = if ($ChecksumResp.Content -is [byte[]]) {
+                    [System.Text.Encoding]::UTF8.GetString($ChecksumResp.Content)
+                } else {
+                    [string]$ChecksumResp.Content
+                }
+                $ExpectedLine = $RawChecksum.Trim()
                 $ExpectedHash = ($ExpectedLine -split "\s+")[0].ToLowerInvariant()
                 if ($ExpectedHash -notmatch "^[0-9a-f]{64}$") {
                     throw "Invalid SHA-256 checksum format from $ChecksumUrl"
