@@ -28,7 +28,7 @@ jobs:
             platform: windows-x64
             shell: pwsh
             script: ./build-cli.ps1
-          - os: macos-14
+          - os: macos-15
             platform: darwin-arm64
             shell: bash
             script: ./build-cli.sh
