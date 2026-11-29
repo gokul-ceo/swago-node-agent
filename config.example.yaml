@@ -1,0 +1,35 @@
+# Example configuration for swago-gpu-agent
+# Copy to config.yaml and adjust for your machine.
+#
+# Precedence (highest wins):
+#   CLI flags  >  environment variables  >  config file  >  built-in defaults
+
+node:
+  name: remote-gpu-1            # shown in the coordinator (default: local hostname)
+  max_concurrency: 2            # max concurrent inference requests on this machine
+
+coordinator:
+  url: wss://coordinator.example.com/ws
+  # token: set via GPUPOOL_TOKEN env var or --token-file (chmod 600), not here
+  # token_file: /etc/node-agent/token
+  reconnect_initial_ms: 1000
+  reconnect_max_ms: 30000
+
+runtime:
+  type: auto                    # auto | ollama | openai_compat | docker
+  url: http://127.0.0.1:11434
+  # api_key: optional, or set GPUPOOL_RUNTIME_API_KEY for openai_compat servers
+  timeout_seconds: 300
+
+hardware:
+  probe: auto                   # auto | nvidia | cpu
+
+models:                         # optional: map local runtime names to pool-wide canonical IDs
+  - runtime_ref: "llama3.2:3b"
+    canonical_id: "llama-3.2-3b-instruct-q4"
+
+heartbeat:
+  interval_seconds: 5
+
+logging:
+  level: off                    # off | trace | debug | info | warn | error

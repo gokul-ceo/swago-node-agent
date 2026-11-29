@@ -1,0 +1,35 @@
+# Build outputs
+target/
+dist/
+dependency-reduced-pom.xml
+*.jar
+*.zip
+*.tar.gz
+*.sha256
+
+# Local configuration & secrets (never commit)
+config.yaml
+config.*.yaml
+!config.example.yaml
+.env
+.env.*
+token
+*.token
+*.key
+*.pem
+*.p12
+*.jks
+.swago-gpu-agent/
+
+# Logs
+*.log
+
+# IDE & OS files
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.DS_Store
+Thumbs.db

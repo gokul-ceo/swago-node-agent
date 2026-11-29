@@ -1,0 +1,135 @@
+name: Release swago-gpu-agent CLI
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.1.0)"
+        required: false
+        default: "0.1.0"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+            shell: pwsh
+            script: ./build-cli.ps1
+          - os: macos-14
+            platform: darwin-arm64
+            shell: bash
+            script: ./build-cli.sh
+          - os: macos-15-intel
+            platform: darwin-x64
+            shell: bash
+            script: ./build-cli.sh
+          - os: ubuntu-latest
+            platform: linux-x64
+            shell: bash
+            script: ./build-cli.sh
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+            shell: bash
+            script: ./build-cli.sh
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Resolve version (Windows)
+        id: meta
+        shell: pwsh
+        if: matrix.shell == 'pwsh'
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if ($env:REF_TYPE -eq "tag") {
+            $ver = $env:REF_NAME
+          } else {
+            $raw = if ($env:INPUT_VERSION) { $env:INPUT_VERSION } else { "0.1.0" }
+            if ($raw -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+              throw "Invalid version format: $raw"
+            }
+            $ver = "v$raw"
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Resolve version (Unix)
+        id: meta_unix
+        shell: bash
+        if: matrix.shell != 'pwsh'
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            ver="$REF_NAME"
+          else
+            raw="${INPUT_VERSION:-0.1.0}"
+            if ! printf '%s' "$raw" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+              echo "Invalid version format: $raw" >&2
+              exit 1
+            fi
+            ver="v${raw}"
+          fi
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+
+      - name: Build standalone CLI package
+        shell: ${{ matrix.shell }}
+        env:
+          SWAGO_VERSION: ${{ steps.meta.outputs.version || steps.meta_unix.outputs.version }}
+        run: ${{ matrix.script }}
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.platform }}
+          path: |
+            dist/swago-gpu-agent-*.zip
+            dist/swago-gpu-agent-*.tar.gz
+            dist/swago-gpu-agent-*.sha256
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Combine checksums and installers
+        run: |
+          cp install.ps1 install.sh release-assets/
+          cat release-assets/*.sha256 > release-assets/SHA256SUMS.txt
+          ls -lh release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
