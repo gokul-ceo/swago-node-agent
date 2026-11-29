@@ -23,6 +23,7 @@ try {
     $Jlink = Join-Path $JdkBin "jlink.exe"
     $Jpackage = Join-Path $JdkBin "jpackage.exe"
     $AppVersion = if ($env:SWAGO_VERSION) { $env:SWAGO_VERSION.TrimStart("v") } else { "0.1.0" }
+    $JpackageVersion = ($AppVersion -split "-")[0]
     $RawArch = if ($env:PROCESSOR_ARCHITECTURE) { $env:PROCESSOR_ARCHITECTURE.ToLowerInvariant() } else { "amd64" }
     $Arch = switch ($RawArch) {
         "arm64" { "arm64" }
@@ -59,7 +60,7 @@ try {
     & $Jpackage `
         --type app-image `
         --name swago-gpu-agent `
-        --app-version $AppVersion `
+        --app-version $JpackageVersion `
         --input $StageDir `
         --main-jar swago-gpu-agent.jar `
         --main-class com.tango.nodeagent.Main `

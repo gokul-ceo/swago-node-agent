@@ -28,6 +28,21 @@ case "$ARCH_RAW" in
     ;;
 esac
 
+# jpackage only accepts 1-3 numeric components (no -prerelease suffix),
+# and macOS jpackage requires major version >= 1.
+JPACKAGE_VERSION="${APP_VERSION%%-*}"
+if [ "$OS" = "darwin" ]; then
+  MAJOR="${JPACKAGE_VERSION%%.*}"
+  if [ -z "$MAJOR" ] || [ "$MAJOR" -le 0 ] 2>/dev/null; then
+    REST="${JPACKAGE_VERSION#*.}"
+    if [ "$REST" = "$JPACKAGE_VERSION" ]; then
+      JPACKAGE_VERSION="1.0.0"
+    else
+      JPACKAGE_VERSION="1.${REST}"
+    fi
+  fi
+fi
+
 echo "[1/4] Building shaded JAR and running tests (default coordinator: $COORDINATOR_URL)..."
 mvn clean package -Dshaded.name=swago-gpu-agent "-Dcoordinator.url=$COORDINATOR_URL"
 
@@ -55,7 +70,7 @@ echo "[3/4] Packaging native CLI binary with jpackage..."
 JPACKAGE_ARGS=(
   --type app-image
   --name swago-gpu-agent
-  --app-version "$APP_VERSION"
+  --app-version "$JPACKAGE_VERSION"
   --input "$STAGE_DIR"
   --main-jar swago-gpu-agent.jar
   --main-class com.tango.nodeagent.Main
