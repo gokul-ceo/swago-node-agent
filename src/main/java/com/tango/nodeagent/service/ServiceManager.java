@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 public final class ServiceManager {
@@ -496,13 +497,29 @@ public final class ServiceManager {
         Process process = new ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        boolean finished = process.waitFor(15, TimeUnit.SECONDS);
-        if (!finished) {
+        CompletableFuture<String> outputFuture = CompletableFuture.supplyAsync(() -> {
+            try {
+                return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                return "";
+            }
+        });
+        try {
+            boolean finished = process.waitFor(15, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                throw new IOException("command timed out: " + String.join(" ", command));
+            }
+            String output = outputFuture.get(1, TimeUnit.SECONDS);
+            return new CommandResult(process.exitValue(), output);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
             process.destroyForcibly();
-            throw new IOException("command timed out: " + String.join(" ", command));
+            throw new IOException("failed to read command output: " + String.join(" ", command), e);
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+            }
         }
-        return new CommandResult(process.exitValue(), output);
     }
 
     private static void writeFile(Path path, String content, java.nio.charset.Charset charset) {

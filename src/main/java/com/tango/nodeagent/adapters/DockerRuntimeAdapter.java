@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -48,6 +49,7 @@ public final class DockerRuntimeAdapter implements RuntimeAdapter {
     private final boolean allowDockerUnavailable;
     private final Map<String, RuntimeAdapter> modelToAdapter = new ConcurrentHashMap<>();
     private volatile List<RuntimeAdapter> discoveredAdapters = List.of();
+    private volatile long dockerRetryAfterMs = 0L;
 
     public DockerRuntimeAdapter(String apiKey, int timeoutSeconds) {
         this(
@@ -124,6 +126,14 @@ public final class DockerRuntimeAdapter implements RuntimeAdapter {
 
     @Override
     public void healthCheck() throws RuntimeAdapterException {
+        if (allowDockerUnavailable) {
+            for (String url : hostUrls) {
+                if (probeEndpoint(url) != null) {
+                    return;
+                }
+            }
+        }
+
         IOException dockerError = null;
         try {
             containerLister.listRunning();
@@ -139,11 +149,6 @@ public final class DockerRuntimeAdapter implements RuntimeAdapter {
             throw new RuntimeAdapterException("Docker daemon unreachable - is Docker running? (" + dockerError.getMessage() + ")", dockerError);
         }
 
-        for (String url : hostUrls) {
-            if (probeEndpoint(url) != null) {
-                return;
-            }
-        }
         throw new RuntimeAdapterException("neither Docker nor any local model runtime is reachable at " + hostUrls, dockerError);
     }
 
@@ -151,21 +156,25 @@ public final class DockerRuntimeAdapter implements RuntimeAdapter {
     public List<RuntimeModel> listModels() throws RuntimeAdapterException {
         Set<String> candidateUrls = new LinkedHashSet<>(hostUrls);
 
-        try {
-            List<ContainerInfo> containers = containerLister.listRunning();
-            for (ContainerInfo c : containers) {
-                for (int hostPort : c.hostPorts()) {
-                    if (!IGNORED_PORTS.contains(hostPort)) {
-                        candidateUrls.add("http://127.0.0.1:" + hostPort);
+        if (!allowDockerUnavailable || System.currentTimeMillis() >= dockerRetryAfterMs) {
+            try {
+                List<ContainerInfo> containers = containerLister.listRunning();
+                dockerRetryAfterMs = 0L;
+                for (ContainerInfo c : containers) {
+                    for (int hostPort : c.hostPorts()) {
+                        if (!IGNORED_PORTS.contains(hostPort)) {
+                            candidateUrls.add("http://127.0.0.1:" + hostPort);
+                        }
                     }
                 }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new RuntimeAdapterException("interrupted while listing Docker containers", e);
-        } catch (IOException e) {
-            if (!allowDockerUnavailable) {
-                throw new RuntimeAdapterException("failed to list Docker containers: " + e.getMessage(), e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeAdapterException("interrupted while listing Docker containers", e);
+            } catch (IOException e) {
+                if (!allowDockerUnavailable) {
+                    throw new RuntimeAdapterException("failed to list Docker containers: " + e.getMessage(), e);
+                }
+                dockerRetryAfterMs = System.currentTimeMillis() + 30_000L;
             }
         }
 
@@ -276,35 +285,49 @@ public final class DockerRuntimeAdapter implements RuntimeAdapter {
         Process process = new ProcessBuilder("docker", "ps", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Ports}}")
                 .redirectErrorStream(true)
                 .start();
-        List<String> lines = new ArrayList<>();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (!line.isBlank()) {
-                    lines.add(line);
+        CompletableFuture<List<String>> outputFuture = CompletableFuture.supplyAsync(() -> {
+            List<String> collected = new ArrayList<>();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (!line.isBlank()) {
+                        collected.add(line);
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+            return collected;
+        });
+        try {
+            if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new IOException("docker ps timed out");
+            }
+            List<String> lines = outputFuture.get(1, TimeUnit.SECONDS);
+            if (process.exitValue() != 0) {
+                throw new IOException("docker ps failed: " + String.join(" ", lines));
+            }
+
+            List<ContainerInfo> containers = new ArrayList<>();
+            for (String line : lines) {
+                String[] parts = line.split("\t", -1);
+                if (parts.length < 4) {
+                    continue;
+                }
+                List<Integer> ports = parseHostPorts(parts[3]);
+                if (!ports.isEmpty()) {
+                    containers.add(new ContainerInfo(parts[0].trim(), parts[1].trim(), parts[2].trim(), ports));
                 }
             }
-        }
-        if (!process.waitFor(5, TimeUnit.SECONDS)) {
+            return containers;
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
             process.destroyForcibly();
-            throw new IOException("docker ps timed out");
-        }
-        if (process.exitValue() != 0) {
-            throw new IOException("docker ps failed: " + String.join(" ", lines));
-        }
-
-        List<ContainerInfo> containers = new ArrayList<>();
-        for (String line : lines) {
-            String[] parts = line.split("\t", -1);
-            if (parts.length < 4) {
-                continue;
-            }
-            List<Integer> ports = parseHostPorts(parts[3]);
-            if (!ports.isEmpty()) {
-                containers.add(new ContainerInfo(parts[0].trim(), parts[1].trim(), parts[2].trim(), ports));
+            throw new IOException("failed to read docker ps output", e);
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
             }
         }
-        return containers;
     }
 
     public static List<Integer> parseHostPorts(String portsSpec) {

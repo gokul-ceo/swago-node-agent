@@ -192,4 +192,24 @@ class ConfigLoaderAndValidatorTest {
         assertTrue(startDebugWordCmd.debug());
         assertEquals("debug", ConfigLoader.load(startDebugWordCmd, Map.of()).logging().level());
     }
+
+    @Test
+    void defaultsToTlsCoordinatorAndRejectsPlaintextRemoteWs() {
+        assertEquals("wss://bend.theswagostack.in/ws", ConfigLoader.DEFAULT_COORDINATOR_URL);
+
+        CliArgs cli = CliArgs.parse(new String[]{"start"});
+        AgentConfig remotePlaintext = ConfigLoader.load(cli, Map.of(
+                "GPUPOOL_TOKEN", "tok",
+                "GPUPOOL_COORDINATOR_URL", "ws://bend.theswagostack.in/ws"
+        ));
+        ConfigException ex = assertThrows(ConfigException.class,
+                () -> StartupValidator.validateStaticConfig(remotePlaintext));
+        assertTrue(ex.getMessage().contains("must use wss://"));
+
+        AgentConfig localDev = ConfigLoader.load(cli, Map.of(
+                "GPUPOOL_TOKEN", "tok",
+                "GPUPOOL_COORDINATOR_URL", "ws://localhost:8080/ws"
+        ));
+        assertDoesNotThrow(() -> StartupValidator.validateStaticConfig(localDev));
+    }
 }

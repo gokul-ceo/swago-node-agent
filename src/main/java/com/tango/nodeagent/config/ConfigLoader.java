@@ -17,7 +17,7 @@ import java.util.Map;
 
 public final class ConfigLoader {
     public static final int DEFAULT_MAX_CONCURRENCY = 1;
-    public static final String DEFAULT_COORDINATOR_URL = "ws://localhost:8080/ws";
+    public static final String DEFAULT_COORDINATOR_URL = "wss://bend.theswagostack.in/ws";
     public static final String DEFAULT_RUNTIME_TYPE = "auto";
     public static final String DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
     public static final String DEFAULT_OPENAI_URL = "http://127.0.0.1:8000";

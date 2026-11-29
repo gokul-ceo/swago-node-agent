@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 public final class NvidiaProbe implements HardwareProbe {
@@ -168,12 +169,20 @@ public final class NvidiaProbe implements HardwareProbe {
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.redirectErrorStream(true);
             process = pb.start();
-            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            final Process started = process;
+            CompletableFuture<String> outputFuture = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return new String(started.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                } catch (IOException e) {
+                    return "";
+                }
+            });
             boolean finished = process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();
                 throw new ProbeException("nvidia-smi timed out after " + COMMAND_TIMEOUT_SECONDS + "s");
             }
+            String output = outputFuture.get(1, TimeUnit.SECONDS);
             if (process.exitValue() != 0) {
                 throw new ProbeException("nvidia-smi exited with code " + process.exitValue()
                         + (output.isBlank() ? "" : ": " + output.trim()));
@@ -184,6 +193,8 @@ public final class NvidiaProbe implements HardwareProbe {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ProbeException("interrupted while running nvidia-smi", e);
+        } catch (Exception e) {
+            throw new ProbeException("failed to read nvidia-smi output: " + e.getMessage(), e);
         } finally {
             if (process != null && process.isAlive()) {
                 process.destroyForcibly();

@@ -9,7 +9,7 @@ node:
   max_concurrency: 2            # max concurrent inference requests on this machine
 
 coordinator:
-  url: wss://coordinator.example.com/ws
+  url: wss://bend.theswagostack.in/ws
   # token: set via GPUPOOL_TOKEN env var or --token-file (chmod 600), not here
   # token_file: /etc/node-agent/token
   reconnect_initial_ms: 1000

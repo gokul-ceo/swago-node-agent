@@ -34,6 +34,7 @@ public final class Connector implements Protocol.MessageSender, AutoCloseable {
     private final Runnable onConnected;
     private final Consumer<Protocol.Envelope> onMessage;
     private final Runnable onDisconnected;
+    private final Consumer<String> onStatus;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicReference<WebSocket> activeSocket = new AtomicReference<>();
@@ -47,6 +48,16 @@ public final class Connector implements Protocol.MessageSender, AutoCloseable {
             Consumer<Protocol.Envelope> onMessage,
             Runnable onDisconnected
     ) {
+        this(config, onConnected, onMessage, onDisconnected, null);
+    }
+
+    public Connector(
+            AgentConfig config,
+            Runnable onConnected,
+            Consumer<Protocol.Envelope> onMessage,
+            Runnable onDisconnected,
+            Consumer<String> onStatus
+    ) {
         this(
                 URI.create(config.coordinator().url()),
                 config.coordinator().token(),
@@ -56,7 +67,8 @@ public final class Connector implements Protocol.MessageSender, AutoCloseable {
                 HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build(),
                 onConnected,
                 onMessage,
-                onDisconnected
+                onDisconnected,
+                onStatus
         );
     }
 
@@ -71,6 +83,21 @@ public final class Connector implements Protocol.MessageSender, AutoCloseable {
             Consumer<Protocol.Envelope> onMessage,
             Runnable onDisconnected
     ) {
+        this(coordinatorUri, token, nodeName, initialBackoffMs, maxBackoffMs, httpClient, onConnected, onMessage, onDisconnected, null);
+    }
+
+    public Connector(
+            URI coordinatorUri,
+            String token,
+            String nodeName,
+            long initialBackoffMs,
+            long maxBackoffMs,
+            HttpClient httpClient,
+            Runnable onConnected,
+            Consumer<Protocol.Envelope> onMessage,
+            Runnable onDisconnected,
+            Consumer<String> onStatus
+    ) {
         this.coordinatorUri = coordinatorUri;
         this.token = token;
         this.nodeName = nodeName;
@@ -80,6 +107,7 @@ public final class Connector implements Protocol.MessageSender, AutoCloseable {
         this.onConnected = onConnected;
         this.onMessage = onMessage;
         this.onDisconnected = onDisconnected;
+        this.onStatus = onStatus;
     }
 
     public void start() {
@@ -154,10 +182,14 @@ public final class Connector implements Protocol.MessageSender, AutoCloseable {
             } catch (Exception e) {
                 Throwable root = unwrap(e);
                 if (root instanceof WebSocketHandshakeException wse) {
-                    LOG.warn("Coordinator rejected handshake ({}): HTTP {} {}",
-                            coordinatorUri, wse.getResponse().statusCode(), wse.getResponse().body());
+                    int code = wse.getResponse().statusCode();
+                    String body = wse.getResponse().body() != null ? String.valueOf(wse.getResponse().body()) : "";
+                    LOG.warn("Coordinator rejected handshake ({}): HTTP {} {}", coordinatorUri, code, body);
+                    emitStatus("Connection rejected (HTTP " + code + ")" + extractReason(body));
                 } else {
-                    LOG.warn("Coordinator connection failed ({}): {}", coordinatorUri, root.getMessage());
+                    String msg = root.getMessage() != null && !root.getMessage().isBlank() ? root.getMessage() : root.getClass().getSimpleName();
+                    LOG.warn("Coordinator connection failed ({}): {}", coordinatorUri, msg);
+                    emitStatus("Unable to reach coordinator: " + msg);
                 }
             } finally {
                 WebSocket previous = activeSocket.getAndSet(null);
@@ -178,6 +210,7 @@ public final class Connector implements Protocol.MessageSender, AutoCloseable {
 
             long sleepMs = jittered(backoffMs);
             LOG.info("Reconnecting to coordinator in {} ms", sleepMs);
+            emitStatus("Reconnecting in " + Math.max(1, Math.round(sleepMs / 1000.0)) + "s...");
             try {
                 Thread.sleep(sleepMs);
             } catch (InterruptedException e) {
@@ -187,6 +220,32 @@ public final class Connector implements Protocol.MessageSender, AutoCloseable {
             backoffMs = Math.min(maxBackoffMs, backoffMs * 2L);
         }
         LOG.info("Connector loop stopped");
+    }
+
+    private void emitStatus(String message) {
+        if (onStatus != null) {
+            try {
+                onStatus.accept(message);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static String extractReason(String body) {
+        if (body == null || body.isBlank()) {
+            return "";
+        }
+        String trimmed = body.trim();
+        int msgIdx = trimmed.indexOf("\"message\"");
+        if (msgIdx >= 0) {
+            int colon = trimmed.indexOf(':', msgIdx + 9);
+            int firstQuote = colon >= 0 ? trimmed.indexOf('"', colon + 1) : -1;
+            int secondQuote = firstQuote >= 0 ? trimmed.indexOf('"', firstQuote + 1) : -1;
+            if (secondQuote > firstQuote) {
+                return ": " + trimmed.substring(firstQuote + 1, secondQuote);
+            }
+        }
+        return ": " + (trimmed.length() > 160 ? trimmed.substring(0, 160) : trimmed);
     }
 
     private static long jittered(long baseMs) {

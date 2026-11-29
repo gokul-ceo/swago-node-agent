@@ -28,7 +28,7 @@ case "$ARCH_RAW" in
 esac
 
 echo "[1/4] Building shaded JAR and running tests..."
-mvn package -Dshaded.name=swago-gpu-agent
+mvn clean package -Dshaded.name=swago-gpu-agent
 
 STAGE_DIR="$ROOT/target/cli-input"
 RUNTIME_DIR="$ROOT/target/cli-runtime"

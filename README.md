@@ -5,24 +5,34 @@ Standalone GPU/CPU node agent CLI with an `ngrok`-style workflow. No Java instal
 ## One-Line Install (Any Environment)
 
 ### Windows (PowerShell)
-From your coordinator server:
+From the SSL-secured coordinator (`https://bend.theswagostack.in`):
 ```powershell
-irm http://<coordinator-host>:8080/install.ps1 | iex
+irm https://bend.theswagostack.in/install.ps1 | iex
+```
+Or download, inspect, and run locally:
+```powershell
+Invoke-WebRequest -Uri https://bend.theswagostack.in/install.ps1 -OutFile install.ps1
+.\install.ps1
 ```
 Or from GitHub Releases:
 ```powershell
 $env:SWAGO_GITHUB_REPO = "gokul-ceo/swago-node-agent"
-irm "https://raw.githubusercontent.com/gokul-ceo/swago-node-agent/main/install.ps1" | iex
+irm "https://github.com/gokul-ceo/swago-node-agent/releases/latest/download/install.ps1" | iex
 ```
 
 ### macOS (Apple Silicon & Intel) and Linux (x64 & arm64)
-From your coordinator server:
+From the SSL-secured coordinator (`https://bend.theswagostack.in`):
 ```bash
-curl -fsSL http://<coordinator-host>:8080/install.sh | sh
+curl --proto '=https' --tlsv1.2 -fsSL https://bend.theswagostack.in/install.sh | sh
+```
+Or download, inspect, and run locally:
+```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://bend.theswagostack.in/install.sh -o install.sh
+sh install.sh
 ```
 Or from GitHub Releases:
 ```bash
-curl -fsSL "https://raw.githubusercontent.com/gokul-ceo/swago-node-agent/main/install.sh" | SWAGO_GITHUB_REPO="gokul-ceo/swago-node-agent" sh
+curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/gokul-ceo/swago-node-agent/releases/latest/download/install.sh" | SWAGO_GITHUB_REPO="gokul-ceo/swago-node-agent" sh
 ```
 
 ### Docker (Any OS)
@@ -30,7 +40,7 @@ curl -fsSL "https://raw.githubusercontent.com/gokul-ceo/swago-node-agent/main/in
 docker build -t swago-gpu-agent .
 docker run --rm --network host \
   -e GPUPOOL_TOKEN=<YOUR_API_KEY> \
-  -e GPUPOOL_COORDINATOR_URL=ws://localhost:8080/ws \
+  -e GPUPOOL_COORDINATOR_URL=wss://bend.theswagostack.in/ws \
   swago-gpu-agent start
 ```
 
@@ -101,8 +111,8 @@ CLI flags  >  environment variables  >  ~/.swago-gpu-agent/config.yaml  >  built
 
 - Credentials saved with `config add-authtoken` are written to `~/.swago-gpu-agent/config.yaml` with owner-only permissions (`0700` directory / `0600` file on Unix) and are redacted in logs and `toString()` output.
 - The `--token` CLI flag is intentionally disabled so secrets do not leak into shell history or process lists.
-- Install scripts (`install.ps1` and `install.sh`) verify SHA-256 checksums before installation.
-- Always use `wss://` when connecting to a remote coordinator. See [SECURITY.md](SECURITY.md) for responsible disclosure and hardening details.
+- Install scripts (`install.ps1` and `install.sh`) default to `https://bend.theswagostack.in/downloads`, enforce HTTPS (TLS 1.2+), and verify SHA-256 checksums before installation.
+- The agent defaults to `wss://bend.theswagostack.in/ws` and rejects unencrypted `ws://` URLs on non-loopback hosts. See [SECURITY.md](SECURITY.md) for responsible disclosure and hardening details.
 
 ## License
 

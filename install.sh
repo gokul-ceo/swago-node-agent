@@ -3,6 +3,7 @@ set -eu
 
 INSTALL_LIB="${SWAGO_INSTALL_DIR:-$HOME/.local/lib/swago-gpu-agent}"
 INSTALL_BIN="${SWAGO_BIN_DIR:-$HOME/.local/bin}"
+DEFAULT_DOWNLOAD_BASE_URL="https://bend.theswagostack.in/downloads"
 DOWNLOAD_BASE_URL="${SWAGO_DOWNLOAD_BASE_URL:-}"
 GITHUB_REPO="${SWAGO_GITHUB_REPO:-}"
 VERSION="${SWAGO_VERSION:-}"
@@ -78,12 +79,30 @@ else
         cp -R "$SCRIPT_DIR/dist/swago-gpu-agent" "$INSTALL_LIB"
       fi
     else
-      echo "ERROR: Set SWAGO_DOWNLOAD_BASE_URL (e.g. https://<coordinator>/downloads) or SWAGO_GITHUB_REPO (e.g. owner/repo)." >&2
-      exit 1
+      DOWNLOAD_BASE_URL="$DEFAULT_DOWNLOAD_BASE_URL"
     fi
   fi
 
   if [ -n "$DOWNLOAD_BASE_URL" ]; then
+    USE_HTTPS="1"
+    case "$DOWNLOAD_BASE_URL" in
+      https://*)
+        USE_HTTPS="1"
+        ;;
+      http://*)
+        if [ "${SWAGO_ALLOW_INSECURE_HTTP:-0}" != "1" ]; then
+          echo "ERROR: Refusing insecure HTTP download URL '$DOWNLOAD_BASE_URL'. Use https:// (or set SWAGO_ALLOW_INSECURE_HTTP=1 for local dev only)." >&2
+          exit 1
+        fi
+        USE_HTTPS="0"
+        echo "WARNING: Allowing insecure HTTP download because SWAGO_ALLOW_INSECURE_HTTP=1 is set." >&2
+        ;;
+      *)
+        echo "ERROR: Invalid SWAGO_DOWNLOAD_BASE_URL '$DOWNLOAD_BASE_URL' (must start with https://)." >&2
+        exit 1
+        ;;
+    esac
+
     BASE_TRIMMED="${DOWNLOAD_BASE_URL%/}"
     ARCHIVE_URL="${BASE_TRIMMED}/${ARCHIVE_NAME}"
     CHECKSUM_URL="${ARCHIVE_URL}.sha256"
@@ -97,11 +116,21 @@ else
 
     echo "Downloading $ARCHIVE_URL ..."
     if command -v curl >/dev/null 2>&1; then
-      curl -fsSL "$ARCHIVE_URL" -o "$ARCHIVE_FILE"
-      EXPECTED_LINE="$(curl -fsSL "$CHECKSUM_URL" 2>/dev/null || true)"
+      if [ "$USE_HTTPS" = "1" ]; then
+        curl --proto '=https' --tlsv1.2 -fsSL "$ARCHIVE_URL" -o "$ARCHIVE_FILE"
+        EXPECTED_LINE="$(curl --proto '=https' --tlsv1.2 -fsSL "$CHECKSUM_URL" 2>/dev/null || true)"
+      else
+        curl -fsSL "$ARCHIVE_URL" -o "$ARCHIVE_FILE"
+        EXPECTED_LINE="$(curl -fsSL "$CHECKSUM_URL" 2>/dev/null || true)"
+      fi
     elif command -v wget >/dev/null 2>&1; then
-      wget -qO "$ARCHIVE_FILE" "$ARCHIVE_URL"
-      EXPECTED_LINE="$(wget -qO- "$CHECKSUM_URL" 2>/dev/null || true)"
+      if [ "$USE_HTTPS" = "1" ] && wget --help 2>&1 | grep -q -- '--https-only'; then
+        wget --https-only --secure-protocol=TLSv1_2 -qO "$ARCHIVE_FILE" "$ARCHIVE_URL"
+        EXPECTED_LINE="$(wget --https-only --secure-protocol=TLSv1_2 -qO- "$CHECKSUM_URL" 2>/dev/null || true)"
+      else
+        wget -qO "$ARCHIVE_FILE" "$ARCHIVE_URL"
+        EXPECTED_LINE="$(wget -qO- "$CHECKSUM_URL" 2>/dev/null || true)"
+      fi
     else
       echo "ERROR: curl or wget is required." >&2
       exit 1

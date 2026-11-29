@@ -26,7 +26,7 @@ try {
     }
 
     Write-Host "[1/4] Building shaded JAR and running tests..."
-    mvn package "-Dshaded.name=swago-gpu-agent"
+    mvn clean package "-Dshaded.name=swago-gpu-agent"
     if ($LASTEXITCODE -ne 0) { throw "Maven build failed" }
 
     $StageDir = Join-Path $Root "target\cli-input"

@@ -21,6 +21,7 @@ import com.tango.nodeagent.hardware.NvidiaProbe;
 import com.tango.nodeagent.ports.HardwareProbe;
 import com.tango.nodeagent.ports.RuntimeAdapter;
 import com.tango.nodeagent.service.ServiceManager;
+import com.tango.nodeagent.ui.StartupProgress;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -73,13 +74,58 @@ public final class Main {
         }
 
         AgentConfig config = ConfigLoader.load(cli);
+        boolean verboseLogs = !"off".equalsIgnoreCase(config.logging().level());
         configureLogLevel(config.logging().level());
-        StartupValidator.validateStaticConfig(config);
 
-        HardwareProbe hardwareProbe = createHardwareProbe(config.hardware().probe());
-        RuntimeAdapter runtimeAdapter = createRuntimeAdapter(config);
+        StartupProgress progress = new StartupProgress(verboseLogs);
+        progress.header(Registrar.AGENT_VERSION);
 
-        StartupValidator.validateDependencies(hardwareProbe, runtimeAdapter);
+        progress.startStep("Validating configuration...");
+        try {
+            StartupValidator.validateStaticConfig(config);
+            progress.succeed("Configuration ready (node: " + config.node().name() + ", concurrency: " + config.node().maxConcurrency() + ")");
+        } catch (RuntimeException e) {
+            progress.fail("Configuration invalid: " + e.getMessage());
+            progress.close();
+            throw e;
+        }
+
+        progress.startStep("Detecting hardware (GPU / CPU)...");
+        HardwareProbe hardwareProbe;
+        HardwareProbe.StaticFacts staticFacts;
+        try {
+            hardwareProbe = createHardwareProbe(config.hardware().probe());
+            staticFacts = hardwareProbe.probeStatic();
+            hardwareProbe.probeDynamic();
+            String hwSummary = staticFacts.gpus() != null && !staticFacts.gpus().isEmpty()
+                    ? hardwareProbe.name() + " (" + staticFacts.gpus().getFirst().name() + ", " + staticFacts.cpuCores() + " CPU cores)"
+                    : hardwareProbe.name() + " (" + staticFacts.cpuCores() + " CPU cores)";
+            progress.succeed("Hardware detected: " + hwSummary);
+        } catch (HardwareProbe.ProbeException e) {
+            progress.fail("Hardware probe failed: " + e.getMessage());
+            progress.close();
+            throw new ConfigException("hardware probe '" + config.hardware().probe() + "' failed - " + e.getMessage(), e);
+        } catch (RuntimeException e) {
+            progress.fail("Hardware probe failed: " + e.getMessage());
+            progress.close();
+            throw e;
+        }
+
+        progress.startStep("Checking local model runtime...");
+        RuntimeAdapter runtimeAdapter;
+        try {
+            runtimeAdapter = createRuntimeAdapter(config);
+            runtimeAdapter.healthCheck();
+            progress.succeed("Local runtime ready: " + runtimeAdapter.type() + " (" + runtimeAdapter.baseUrl() + ")");
+        } catch (RuntimeAdapter.RuntimeAdapterException e) {
+            progress.fail("Local runtime unavailable: " + e.getMessage());
+            progress.close();
+            throw new ConfigException(e.getMessage(), e);
+        } catch (RuntimeException e) {
+            progress.fail("Local runtime check failed: " + e.getMessage());
+            progress.close();
+            throw e;
+        }
 
         LOG.info("Starting node agent '{}' (runtime={} @ {}, probe={}, maxConcurrency={}, heartbeat={}s)",
                 config.node().name(),
@@ -139,19 +185,36 @@ public final class Main {
                 sender
         );
 
+        progress.startStep("Connecting and registering node...");
         Connector connector = new Connector(
                 config,
-                registrar::register,
-                envelope -> handleMessage(envelope, executor, heartbeat, sender, config, runtimeAdapter, hardwareProbe),
-                () -> LOG.info("Disconnected from coordinator; executor will keep draining active requests")
+                () -> {
+                    progress.updateStep("Discovering local models and registering...");
+                    registrar.register();
+                },
+                envelope -> handleMessage(envelope, executor, heartbeat, sender, config, runtimeAdapter, hardwareProbe, progress),
+                () -> {
+                    LOG.info("Disconnected from coordinator; executor will keep draining active requests");
+                    progress.info("Disconnected; waiting to reconnect...");
+                },
+                statusMsg -> {
+                    if (statusMsg.startsWith("Reconnecting")) {
+                        progress.startStep(statusMsg);
+                    } else {
+                        progress.fail(statusMsg);
+                    }
+                }
         );
         connectorRef.set(connector);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             LOG.info("Shutdown signal received, stopping node agent...");
+            progress.info("Shutting down swago-gpu-agent...");
             heartbeat.close();
             executor.close();
             connector.close();
+            progress.succeed("Node agent stopped");
+            progress.close();
             shutdownLatch.countDown();
             LOG.info("Node agent stopped cleanly");
         }, "agent-shutdown"));
@@ -162,6 +225,8 @@ public final class Main {
             shutdownLatch.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        } finally {
+            progress.close();
         }
         return 0;
     }
@@ -232,7 +297,7 @@ public final class Main {
             Heartbeat heartbeat,
             Protocol.MessageSender sender
     ) {
-        handleMessage(envelope, executor, heartbeat, sender, null, null, null);
+        handleMessage(envelope, executor, heartbeat, sender, null, null, null, null);
     }
 
     public static void handleMessage(
@@ -244,6 +309,19 @@ public final class Main {
             RuntimeAdapter runtimeAdapter,
             HardwareProbe hardwareProbe
     ) {
+        handleMessage(envelope, executor, heartbeat, sender, config, runtimeAdapter, hardwareProbe, null);
+    }
+
+    public static void handleMessage(
+            Protocol.Envelope envelope,
+            Executor executor,
+            Heartbeat heartbeat,
+            Protocol.MessageSender sender,
+            AgentConfig config,
+            RuntimeAdapter runtimeAdapter,
+            HardwareProbe hardwareProbe,
+            StartupProgress progress
+    ) {
         if (envelope == null || envelope.type() == null) {
             return;
         }
@@ -251,6 +329,9 @@ public final class Main {
             switch (envelope.type()) {
                 case "hello_ack" -> {
                     Protocol.HelloAckPayload ack = Protocol.decodePayload(envelope, Protocol.HelloAckPayload.class);
+                    if (progress != null) {
+                        progress.succeed("Connected and registered");
+                    }
                     printSessionBanner(ack, config, runtimeAdapter, hardwareProbe);
                     if (heartbeat != null) {
                         heartbeat.startOrUpdate(ack.heartbeatIntervalS() > 0 ? ack.heartbeatIntervalS() : 5);
@@ -273,6 +354,9 @@ public final class Main {
                 case "error" -> {
                     Protocol.ErrorPayload err = Protocol.decodePayload(envelope, Protocol.ErrorPayload.class);
                     LOG.error("Coordinator error [{}]: {}", err.kind(), err.message());
+                    if (progress != null) {
+                        progress.fail("Coordinator error [" + err.kind() + "]: " + err.message());
+                    }
                 }
                 default -> LOG.debug("Ignoring unhandled message type: {}", envelope.type());
             }

@@ -102,7 +102,7 @@ public final class StartupValidator {
 
     private static void validateWebSocketUrl(String field, String rawUrl) {
         if (rawUrl == null || rawUrl.isBlank()) {
-            throw new ConfigException(field + " is required (e.g. wss://coordinator.example.com/ws)");
+            throw new ConfigException(field + " is required (e.g. wss://bend.theswagostack.in/ws)");
         }
         URI uri = parseUri(field, rawUrl);
         String scheme = uri.getScheme();
@@ -113,7 +113,7 @@ public final class StartupValidator {
             throw new ConfigException(field + " must include a host (got '" + rawUrl + "')");
         }
         if ("ws".equalsIgnoreCase(scheme) && !isLoopbackHost(uri.getHost())) {
-            LOG.warn("Coordinator URL '{}' uses unencrypted ws:// on a non-loopback host; prefer wss:// in production so API keys are encrypted in transit", rawUrl);
+            throw new ConfigException(field + " must use wss:// for non-loopback hosts so API keys are encrypted in transit (got '" + rawUrl + "')");
         }
     }
 

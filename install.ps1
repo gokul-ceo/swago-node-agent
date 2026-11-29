@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $InstallDir = if ($env:SWAGO_INSTALL_DIR) { $env:SWAGO_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "swago-gpu-agent" }
+$DefaultDownloadBaseUrl = "https://bend.theswagostack.in/downloads"
 $DownloadBaseUrl = $env:SWAGO_DOWNLOAD_BASE_URL
 $GithubRepo = $env:SWAGO_GITHUB_REPO
 $Version = $env:SWAGO_VERSION
@@ -48,11 +49,22 @@ if ($UseLocal) {
             Copy-Item -Recurse -Force $LocalDist $InstallDir
             $DownloadBaseUrl = $null
         } else {
-            throw "Set SWAGO_DOWNLOAD_BASE_URL (e.g. https://<coordinator>/downloads) or SWAGO_GITHUB_REPO (e.g. owner/repo) before running."
+            $DownloadBaseUrl = $DefaultDownloadBaseUrl
         }
     }
 
     if ($DownloadBaseUrl) {
+        if ($DownloadBaseUrl -match "^https://") {
+            # TLS-secured download URL
+        } elseif ($DownloadBaseUrl -match "^http://") {
+            if ($env:SWAGO_ALLOW_INSECURE_HTTP -ne "1") {
+                throw "Refusing insecure HTTP download URL '$DownloadBaseUrl'. Use https:// (or set SWAGO_ALLOW_INSECURE_HTTP=1 for local dev only)."
+            }
+            Write-Warning "Allowing insecure HTTP download because SWAGO_ALLOW_INSECURE_HTTP=1 is set."
+        } else {
+            throw "Invalid SWAGO_DOWNLOAD_BASE_URL '$DownloadBaseUrl' (must start with https://)."
+        }
+
         $BaseTrimmed = $DownloadBaseUrl.TrimEnd("/")
         $ArchiveUrl = "$BaseTrimmed/$ArchiveName"
         $ChecksumUrl = "$ArchiveUrl.sha256"
@@ -64,7 +76,11 @@ if ($UseLocal) {
 
         try {
             Write-Host "Downloading $ArchiveUrl ..."
-            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            $TlsProtocols = [Net.SecurityProtocolType]::Tls12
+            if ([Enum]::GetNames([Net.SecurityProtocolType]) -contains "Tls13") {
+                $TlsProtocols = $TlsProtocols -bor [Net.SecurityProtocolType]::Tls13
+            }
+            [Net.ServicePointManager]::SecurityProtocol = $TlsProtocols
             Invoke-WebRequest -Uri $ArchiveUrl -OutFile $ZipPath -UseBasicParsing
 
             $ChecksumVerified = $false
